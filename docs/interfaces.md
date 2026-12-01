@@ -1,11 +1,8 @@
 # Implemented interfaces and trusted-store requirements
 
-This document describes the integrated project baseline on `main`, including
-key/checkpoint persistence and the reviewed corrections merged through PR #5.
-Code remains the signature source of truth. Julian explicitly approved Mode D's
-required `expected_log_id` argument in Sprint 02. The storage policies and
-constraints below remain requirements; integration does not certify deployment
-isolation or filesystem access controls.
+This document describes the implemented submission APIs. Code remains the
+signature source of truth. Storage policies below are deployment requirements;
+integration does not certify isolation or filesystem access controls.
 
 ## Records and serialization — implemented
 
@@ -159,8 +156,8 @@ See [methodology and observed results](experiments.md).
 
 ## Persistence interfaces — implemented and integrated
 
-Ashton's key/checkpoint persistence and the reviewed November 25 corrections
-are merged into `main` through PR #5. The integrated implementation includes binary
+Ashton's key/checkpoint persistence, including the team's integration corrections,
+uses binary
 key writes, complete-write handling and failure cleanup, and immutable checkpoint
 publication through unique temporary files and an atomic non-replacing hard link.
 Same-directory hard-link support is required; unsupported filesystems raise
@@ -194,5 +191,4 @@ prefixes can pass if it is violated. The directory loader does not lock a changi
 store or certify a high-water mark; callers must capture quiescent, protected
 stores. Directory separation alone is not physical
 trust separation. Stable artifacts, protected stores, and the approved
-write/checkpoint-window assumption remain necessary. No typed exception redesign,
-new record field, or persistence implementation is introduced by this document.
+write/checkpoint-window assumption remain necessary.

@@ -1,7 +1,5 @@
 # Threat Model
 
-> Matches the approved proposal.
-
 **Attacker:** has compromised the log storage account.
 
 | Attacker CAN | Attacker CANNOT |
@@ -13,8 +11,9 @@
 | Truncate the log | |
 | Rewrite the whole file | |
 
-**Why the CANNOT column holds:** keys and checkpoints are kept on a separate
-system (in this prototype, a separate directory) that the storage account cannot access.
+**Required trust boundary:** the storage attacker must not have access to keys
+or write access to checkpoints. This prototype uses separate directories; the
+operator must establish the required isolation with access controls.
 
 **Goal:** hide an unauthorized `payroll.db` export.
 
@@ -30,9 +29,7 @@ separation in this prototype does not establish separate credentials. POSIX
 creation modes do not enforce Windows ACLs, and existing directories retain their
 permissions. Provision the trusted stores with independent access controls.
 
-The November 25 checkpoint publication race was reproduced between trusted
-writers, not through the approved storage-only attacker. The local correction
-prevents conflicting concurrent publication; it does not add store snapshot
+Immutable checkpoint publication prevents conflicting concurrent publication; it does not add store snapshot
 locking, multiwriter logger support, or a transaction spanning log and checkpoint.
 File flushing/publication is not a power-loss durability guarantee for directory
 entries; abrupt termination may leave temporary files or incomplete key creation.

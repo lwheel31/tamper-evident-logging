@@ -1,29 +1,29 @@
 # Architecture
 
-> Status: draft, awaiting team approval.
+The runner generates one seeded event stream, writes identical events through
+four independently configured loggers, verifies untouched baselines, and applies
+four attacks to separate copies. It checks the actual transformations, verifies
+each result, and reverifies untouched controls before reporting outcomes.
 
-## Components
-| # | Component | Module | Owner | Trusted? |
-|---|---|---|---|---|
-| 1 | Event generator | `events.py` | Lucas | yes |
-| 2 | Logger (Modes A-D) | `loggers.py` | Lucas (A-C), Lucas + Ashton (D) | yes |
-| 3 | Log file (JSONL) | written by `loggers.py` | - | **no, attacker-writable** |
-| 4 | Trusted vault: keys + checkpoints | `keyring.py`, `checkpoints.py` | Ashton | yes |
-| 5 | Attacker | `attacks.py` | Julian | - |
-| 6 | Verifier | `verifier.py` | Julian | yes |
+| Component | Module | Contributor / trust boundary |
+|---|---|---|
+| Event generation | `events.py` | Lucas; trusted synthetic input |
+| JSONL schema and canonical bytes | `schema.py`, `serialization.py` | Shared contracts; Lucas serialization implementation |
+| A–D loggers | `loggers.py` | Lucas; D integrates Ashton's checkpoint API; trusted |
+| Persistent historical keys and anchors | `keyring.py`, `checkpoints.py` | Ashton, with integration corrections; trusted |
+| Attacker-writable JSONL | Logger output | Untrusted storage |
+| Storage-only transformations | `attacks.py` | Julian; never opens trusted stores |
+| Verification | `verifier.py` | Julian; trusted mode/identity/store configuration |
+| Experiment and CLI | `experiment.py`, `cli.py` | Julian and team integration |
 
-Shared by everyone: `schema.py` (record format) and `serialization.py` (canonical bytes).
-`experiment.py` and `cli.py` (Julian) run every attack against every mode.
-
-## Data flow
-```
-events -> logger -> log file  <- attacks
+```text
+events -> logger -> JSONL log <- attack copies
              |
-             +-> vault (HMAC keys, checkpoints)
-                          |
-verifier reads log file + vault -> "valid" / "tampered at seq N" / "cannot verify"
+             +-> protected keys/checkpoints
+                            |
+log/copy + trusted configuration + stores -> verifier -> report
 ```
 
-## Key rule
-The log file is the only thing the attacker can touch. Keys and checkpoints
-live in a separate directory the attacker functions never open.
+Separate directories represent the trust boundary in this prototype; real
+isolation requires independent access controls. See [interfaces](interfaces.md)
+for record formats and APIs and [threat model](threat-model.md) for assumptions.

@@ -47,3 +47,12 @@ This document records AI assistance used during development of the ITIS 6200 Tam
 - **Validation:** The UI was exercised across all 16 mode/attack combinations, verified against the recorded experiment matrix, and checked to ensure no security implementation files or trusted key/checkpoint data were exposed or modified.
 
 AI assistance supported implementation, testing, review, and documentation. Final responsibility for understanding the project, its security mechanisms, and its limitations remains with the team members presenting and submitting the work.
+
+## 2026-12-01 — Code-only academic submission
+
+- **Tool:** OpenAI Codex
+- **Operator:** Julian Roberts
+- **Task:** Preserve the original team repository and prepare an independently reproducible code-only submission.
+- **Scope:** Remove presentation/UI assets and the optional Streamlit dependency; audit and rewrite evaluation documentation; run isolated tests and the actual 50-event, seed-42 experiment; prepare publication.
+- **Attribution:** The historical entries above describe the original team project. Presentation files described in the November 26 entry are excluded from this submission; their historical AI assistance is retained for accuracy. Security implementation and test files are retained unchanged.
+- **Validation:** See `reproduction.md` for actual submission measurements and any publication blockers.

@@ -1,20 +1,49 @@
-# Tamper-Evident Logging — ITIS 6200
+# Tamper-Evident Logging — ITIS 6200 code submission
 
-A synthetic cybersecurity experiment comparing plaintext, SHA-256 chaining,
-HMAC chaining, and HMAC with trusted checkpoints against a storage attacker.
+A command-line experiment comparing four logging mechanisms against an attacker
+who controls stored logs. This is an academic prototype using synthetic events.
 
-**Current status:** All loggers, verifiers, four required attacks, experiment
-orchestration, and the experiment CLI are implemented. Key and checkpoint persistence is implemented and integrated. Two installed 50-event/seed-42 runs exercised all four modes with real disposable stores, and the corrected implementation was validated on Windows and Ubuntu/WSL.
+This independent submission derives from the original team project,
+[lwheel31/tamper-evident-logging](https://github.com/lwheel31/tamper-evident-logging),
+at commit `3609293a67dc7f9ca2cd522487e5965cb623f483`. The original presentation
+repository is preserved. Contributors: Lucas Wheeler (events, serialization,
+Modes A–C and D append integration), Ashton (key and checkpoint persistence), and
+Julian Roberts (verification, attacks, experiments, CLI integration, testing and
+integration review), with shared contracts and team review. Existing author
+metadata and module ownership are retained.
 
-## Install and run
+## System and threat model
 
-Requires Python **>= 3.10**. The November 25 review exercised Windows/Python
-**3.13.5** and Ubuntu/WSL/Python **3.14.4**; Windows has three platform-specific
-test failures described below. Earlier validation used macOS/Python 3.13.3.
-Other supported runtime combinations have not been validated. Runtime code uses
-the standard library; the declared development dependency is `pytest>=7.0`.
+One deterministic event stream is written as JSONL in each mode. The storage-only
+attacker can read, modify, delete, reorder, truncate, or rewrite log files, but
+cannot read HMAC keys, alter trusted checkpoints, or control logger/verifier code.
+The experiment targets a synthetic unauthorized `payroll.db` export. Verifier
+mode, store paths, and Mode D's expected identity come from trusted configuration.
 
-From the reviewed checkout or an exact working-tree snapshot (macOS/Linux):
+| Mode | Implementation | Guarantee under this attacker model |
+|---|---|---|
+| A: plaintext | Validate schema, identity consistency and consecutive zero-based sequence numbers. | No cryptographic integrity; plausible edits and sequence repair pass. |
+| B: SHA-256 chain | Hash canonical record bytes including the previous tag, starting from 64 zeroes. | Detects unrepaired changes; an attacker can rebuild the entire public chain. |
+| C: HMAC chain | HMAC-SHA256 over the same fields, including historical key ID; compare tags with `hmac.compare_digest`. | Detects the tested content/order changes; an authentic prefix still passes. |
+| D: HMAC plus checkpoints | C plus a protected `(log_id, seq, tag)` checkpoint for every record and independently expected identity. | Detects all four tested attacks with a complete, current, protected checkpoint set. |
+
+Canonical JSON covers `log_id`, `seq`, `timestamp`, `event_type`, `details`,
+`key_id`, and `prev_tag`, excluding `tag`. Keys are sorted, separators fixed,
+non-ASCII escaped, and bytes UTF-8 encoded; signed payloads reject floats and
+non-string object keys. C/D persist fresh 32-byte random keys, retain historical
+keys during rotation, and load each record's historical key. D uses checkpoint
+interval **1**. Strict verification rejects malformed or ambiguous records.
+See [architecture](docs/architecture.md), [interfaces](docs/interfaces.md), and
+[threat model](docs/threat-model.md) for detailed contracts.
+
+## Install and evaluate
+
+Requires Python **3.10 or newer** and a filesystem supporting same-directory
+hard links for immutable checkpoint publication. Runtime code uses only Python's
+standard library; `pytest` is the development dependency. No graphical interface
+or Streamlit installation is required.
+
+From the root of this repository on macOS/Linux:
 
 ```sh
 python3 -m venv .venv
@@ -22,72 +51,42 @@ python3 -m venv .venv
 python -m pip install -e ".[dev]"
 python -m pip check
 python -m pytest -q -rs
-tamperlog experiment --output-dir /tmp/tamperlog-runs --event-count 50 --seed 42
+tamperlog experiment --output-dir /tmp/tamperlog-itis6200-runs --event-count 50 --seed 42
 ```
 
-On Windows, use the appropriate Python launcher and `.venv\Scripts` activation;
-the commands above describe the general workflow; validation was performed on macOS, Windows, and Ubuntu/WSL as documented below. For a non-editable,
-isolated package test outside the checkout, follow [clean reproduction](docs/reproduction.md).
-The source repository is [lwheel31/tamper-evident-logging](https://github.com/lwheel31/tamper-evident-logging).
-Use the reviewed integration revision and record
-`git rev-parse HEAD`. Historical revision `728dbce` contains Sprints 01-03;
-it does not contain the experiment runner or Sprint 05 reproduction work.
+On Windows, create the environment with `py -m venv .venv`, activate with
+`.venv\Scripts\Activate.ps1`, and choose an output directory outside the checkout.
+Historical Windows test limitations are described in [reproduction](docs/reproduction.md).
+For a clean, non-editable installation tested outside the source tree, follow
+that reproduction guide. `tamperlog --help` and `tamperlog experiment --help`
+show the available CLI. `experiment` is the only implemented subcommand;
+individual operations are available as Python APIs.
 
-`experiment` is the implemented CLI subcommand. It accepts `--output-dir`,
-`--event-count` (integer >= 4), and `--seed`; defaults are `experiment-results`,
-50, and 42. `tamperlog --help` and `tamperlog experiment --help` show usage.
-`generate`, `verify`, `attack`, and `keys` are not registered CLI commands;
-their implemented operations are available through Python APIs where applicable.
-From an uninstalled checkout, use `PYTHONPATH=src python3 -m tamperlog.cli experiment ...`.
+Each invocation creates a fresh private `run-*` directory. It exports
+`events.json`, original and attacked JSONL files, `results.json`, and `matrix.md`.
+It also creates private `trusted/` state for C/D. **Never commit HMAC key files,
+trusted stores, or complete keyed experiment directories.** Default
+`experiment-results/` output and trusted-state paths are ignored. Keep custom
+output paths outside the repository. Only reviewed, nonsecret summaries belong
+in the submission.
 
-Every invocation creates a fresh private `run-*` directory. Existing evidence
-is never reused or overwritten. Exit code zero means a report was produced,
-not that all modes ran or every attack was detected.
+## Attacks, controls and expected results
 
-## Architecture and ownership
+Every attack starts from a separate byte-identical original. With 50 events and
+seed 42, the payroll export has zero-based sequence **25**.
 
-The runner generates one seeded event stream and sends identical event content
-to each logger. It validates untouched baselines, then applies each attack to an
-independent original copy. Trusted configuration selects the verifier and log
-identity; record contents never select those security assumptions.
-
-| Component | Responsibility / owner |
+| Attack | Applied transformation |
 |---|---|
-| `events.py`, `loggers.py` | Lucas: deterministic events, A-C logging, and D append calls into checkpoints. |
-| `schema.py`, `serialization.py` | Shared contracts: eight-field JSONL records and deterministic canonical bytes. |
-| `keyring.py`, `checkpoints.py` | Ashton: historical key persistence and trusted per-record anchors; integration corrections included. |
-| `verifier.py`, `attacks.py`, `experiment.py` | Julian: verification, storage-only attacks, experiment execution, and integration. |
-| CLI and shared reviews | Team collaboration; experiment subcommand implemented. |
+| Modify | Change the export filename to `reports/q3.xlsx`, retaining other details. |
+| Delete | Remove the payroll export record. |
+| Reorder | Swap the export and the following event; the export remains present. |
+| Truncate | Retain only records before the export, removing it and the tail. |
 
-Keys/checkpoints belong outside attacker-writable logs. Separate directories in
-this prototype do not demonstrate separate credentials or filesystem protection.
-See [implemented interfaces and open agreements](docs/interfaces.md).
-
-## Mechanisms and security limits
-
-| Mode | Implemented check | Limit against the approved attacker |
-|---|---|---|
-| A | Record structure, identity consistency, sequence order | Valid-looking edits and sequence repair can pass. No cryptographic integrity. |
-| B | A plus public SHA-256 digests and previous-tag links | An attacker can rebuild the chain. Valid prefixes pass. |
-| C | HMAC-SHA256 with each record's historical key | New authenticated contents require a secret key; valid prefixes and replay of signed logs can still pass. |
-| D | C plus independently expected identity and every trusted checkpoint | Covers substitution/truncation relative to a complete, current, protected checkpoint set. Trusted-store rollback is outside the guarantee. |
-
-The attacker may read/write stored logs, modify/delete/reorder entries, truncate,
-and rewrite the file. The attacker cannot obtain keys, modify trusted anchors,
-or control logger/verifier code. The approved model assumes no attacker action
-between a record write and its checkpoint. See the [threat model](docs/threat-model.md).
-
-Neither mode prevents disclosure or proves events that were never recorded.
-HMAC is not nonrepudiation. A/B/C accept existing empty files without proving an
-honest empty history; D fails closed because no trusted empty-history marker is
-implemented. Verification assumes stable captured artifacts and trusted stores.
-There are no explicit resource bounds or snapshot locks.
-
-## Actual experiment evidence
-
-Two installed, unmocked runs on November 25 with **50 events, seed 42** verified all four originals and
-targeted payroll export sequence **25**. A deletion/reorder repairs sequences;
-B rebuilds public sequences/links/hashes. C/D preserve HMAC tags and checkpoints.
+A repairs sequences after delete/reorder. B rebuilds sequences, previous links,
+and public hashes after every attack. C/D retain original authentication data;
+attacks never access keys or checkpoints. These are explicit evasion strategies,
+not identical byte edits across all modes. Full-log fabrication is an unimplemented
+extra API and is not one of the four experiments.
 
 | Attack | A | B | C | D |
 |---|---|---|---|---|
@@ -96,43 +95,39 @@ B rebuilds public sequences/links/hashes. C/D preserve HMAC tags and checkpoints
 | Reorder | MISSED | MISSED | DETECTED | DETECTED |
 | Truncate | MISSED | MISSED | MISSED | DETECTED |
 
-Nine misses and seven detections are observed results for these strategies,
-with all untouched 50-record baselines and controls valid. `MISSED` means the transformation passed verification: reordering
-changes chronology but leaves the export present. Unrepaired/unrehashed edits
-are covered separately by attack/verifier tests.
+This is the expected matrix; [validation](docs/reproduction.md) records actual
+submission measurements. All four untouched baselines must verify 50 records.
+Each of the 16 cases also reverifies its untouched control, checks unchanged
+source evidence and, for D, unchanged checkpoint snapshots.
 
-Runs export `events.json`, original/attack JSONL artifacts, `results.json`, and
-`matrix.md`. JSON records targets, transformations, actual verifier/control
-results, failure positions, statuses, and evidence hashes. Outcomes are
-`DETECTED`, `MISSED`, `CANNOT_VERIFY`, `BLOCKED`, or `ERROR`; a failed untouched
-control prevents a detection claim. Matching real repeats reproduced A/B hashes
-and results. Fresh HMAC keys must remain random, not seeded for byte equality.
+`DETECTED` means the requested attack executed and the verifier rejected the
+result with valid controls. `MISSED` means it accepted the attacked artifact
+with valid controls; for reorder, this means altered chronology passed, not
+that the export disappeared. `CANNOT_VERIFY`, `BLOCKED`, and `ERROR` are not
+detections. CLI exit code zero means a report was exported; inspect the report
+for valid baselines, controls, and outcomes. See [methodology](docs/experiments.md).
 
-**Never publish `trusted/` or an entire keyed run directory.** JSON/Markdown
-exports omit key bytes and raw backend exception messages. Artifact hashes do
-not authenticate the report. The default repository output directory is ignored;
-keep other generated runs outside the checkout. Only deliberately reviewed,
-nonsecret evidence should enter an academic submission.
+## Assumptions and limitations
 
-## Tests and submission readiness
+Keys and checkpoints must be protected by independent access controls; separate
+prototype directories alone do not provide that boundary. Assume stable captured
+artifacts, complete/current trusted stores, and no attacker action between a log
+write and checkpoint publication. Matching stale log/checkpoint prefixes can
+pass if the trusted store is rolled back. No independent freshness marker, store
+snapshot locking, multiwriter logger support, or atomic log/checkpoint transaction
+is implemented. POSIX file modes do not establish Windows ACL protection.
 
-November 25 validation of the locally corrected review: **485 passed, no skips**
-in an isolated Ubuntu installed-package suite; Windows reports **482 passed,
-3 failed, no skips** (two symlink privilege failures and a POSIX `0600` assertion).
-Windows ACL isolation remains an operator responsibility; POSIX mode arguments
-do not establish Windows owner-only access. Run `python -m pytest -q -rs`.
-Unit and orchestration tests use explicit store doubles; `tests/test_integration.py` uses
-real store interfaces with no fallback keys or mocks. Its scenarios cover
-the full 16-cell runner, C/D historical rotation and missing keys, missing
-or mismatched checkpoints, and independent identity. The historical skip helper recognizes only exact known unimplemented entry-point
-stubs; unexpected errors and assertion failures remain failures.
+The system does not provide confidentiality, HMAC nonrepudiation, or evidence of
+events never logged. A/B/C accept an existing empty file; D has no trusted empty
+history marker and fails closed. C permits valid prefixes and replay of signed
+logs. Timestamp syntax does not establish event truth or chronology. There are
+no explicit resource limits, and crash/power-loss durability is not guaranteed.
 
-Ashton's keyring/checkpoint/logger tests now execute. No new skips hide failures. See
-[reproduction and human-review handoff](docs/reproduction.md) for actual validation
-counts, installation evidence, artifact review, blockers, and submission gates;
-[experiment methodology](docs/experiments.md) contains the detailed protocol and
-proposed cumulative PR description.
+## AI disclosure
 
-## AI Disclosure
-
-AI tools assisted with implementation, testing, documentation, and code review under student direction. Contributions and design decisions are documented in `docs/ai-usage.md`. Each team member is responsible for understanding and explaining their respective implementation.
+AI tools assisted implementation, tests, integration review, documentation, and
+the original presentation under student direction. This cleanup also used OpenAI
+Codex for repository preparation and validation. Historical tool/operator records
+and the scope of removed presentation work remain in [AI usage](docs/ai-usage.md).
+The team remains responsible for understanding and explaining the implementation
+and its security claims.
